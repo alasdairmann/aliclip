@@ -1132,9 +1132,10 @@ Style (TikTok/Instagram-native title bubble):
 - lowercase except names, companies, places and acronyms (CEO, AI, US); tickers as $TSLA
 - numbers as digits ("3 reasons", "$2 billion", "40%")
 - plain words a casual viewer reads instantly; no quotes, emoji, hashtags or full stop
-- 2 short lines, broken by meaning: line 1 = who, line 2 = "on ..." topic. Each line at most 28 characters.
+- who: at most 28 characters (e.g. "CNBC's Bob Pisani", "Nvidia CEO Jensen Huang"); never include "on" or the topic in it
+- topic: at most 26 characters, without the leading "on" (it is added for you), e.g. "why bond yields matter"
 
-Reply with only JSON: {"line1": "...", "line2": "..."}
+Reply with only JSON: {"who": "...", "topic": "..."}
 
 Video title: {vtitle}
 Channel / uploader: {channel}
@@ -1179,8 +1180,8 @@ def claude_title(ctx, info, words):
             messages=[{"role": "user", "content": prompt}],
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": {
                 "type": "object",
-                "properties": {"line1": {"type": "string"}, "line2": {"type": "string"}},
-                "required": ["line1", "line2"], "additionalProperties": False}}},
+                "properties": {"who": {"type": "string"}, "topic": {"type": "string"}},
+                "required": ["who", "topic"], "additionalProperties": False}}},
         )
     except anthropic.AuthenticationError:
         raise RuntimeError("The Claude API key was refused. Check it, then add it again.")
@@ -1196,7 +1197,10 @@ def claude_title(ctx, info, words):
         raise RuntimeError("Claude declined to write a title for this one.")
     text = next((b.text for b in resp.content if b.type == "text"), "")
     j = json.loads(text)
-    lines = [l for l in (title_style(j.get("line1", "")), title_style(j.get("line2", ""))) if l]
+    # Built here, so the format never drifts: line 1 = who, line 2 = "on {topic}".
+    who = title_style(re.sub(r"\s+on\s*$", "", j.get("who", "").strip()))
+    topic = title_style(re.sub(r"^\s*on\s+", "", j.get("topic", "").strip(), flags=re.I))
+    lines = [l for l in (who, "on " + topic if topic else "") if l]
     if not lines:
         raise RuntimeError("Claude returned an empty title. Try again.")
     return lines

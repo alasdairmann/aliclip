@@ -294,6 +294,9 @@ let socialAsk = ''; // "pick a section" message after clicking Social edit witho
 const sBusy = () => !!(st && st.sjob && (st.sjob.state === 'prep' || st.sjob.state === 'render'));
 let titleFilledFor = null; // "prep:rev" whose title is in the box (so typing isn't overwritten; Claude's title bumps rev)
 const titleKey = (sj) => `${sj.prep}:${sj.titleRev || 0}`;
+let tweetFilledFor = null;
+const tweetKey = (sj) => `${sj.prep}:${sj.tweetRev || 0}`;
+const KEY_HELP = 'Add your Claude API key once. In Terminal run this, then paste the key when it asks:<code>security add-generic-password -U -a "$USER" -s "AliClip Anthropic API key" -w</code>';
 
 function socialRange() {
   const v = st.video;
@@ -333,6 +336,21 @@ function renderS() {
   if (ai.state === 'error' && ai.noKey) {
     $('s-note').innerHTML = 'Add your Claude API key once. In Terminal run this, then paste the key when it asks:<code>security add-generic-password -U -a "$USER" -s "AliClip Anthropic API key" -w</code>';
   }
+  // Tweet draft
+  const tw = sj.tw || {};
+  const tbox = $('s-tweet');
+  if (sj.prep && tweetFilledFor !== tweetKey(sj)) {
+    tbox.value = sj.tweet || '';
+    tweetFilledFor = tweetKey(sj);
+  }
+  if (prepping || prepFailed) tbox.value = '';
+  tbox.disabled = prepping || prepFailed || tw.state === 'running';
+  $('s-tw-gen').disabled = !sj.prep || prepping || tw.state === 'running';
+  $('s-tw-gen').textContent = tw.state === 'running' ? 'Writing…' : tbox.value.trim() ? 'Generate again' : 'Generate tweet';
+  $('s-tw-copy').disabled = !tbox.value.trim();
+  $('s-tw-note').textContent = tw.state === 'error' ? tw.error : '';
+  $('s-tw-note').classList.toggle('err', tw.state === 'error');
+  if (tw.state === 'error' && tw.noKey) $('s-tw-note').innerHTML = KEY_HELP;
   $('s-run').hidden = !(prepping || rendering);
   const pct = Math.round((sj.progress || 0) * 100);
   $('s-fill').style.width = `${pct}%`;
@@ -448,6 +466,24 @@ $('s-ai').onclick = () => {
   st.sjob.ai = { state: 'running' };
   renderS();
   send({ cmd: 'socialAI', tabId });
+};
+$('s-tw-gen').onclick = () => {
+  st.sjob.tw = { state: 'running' };
+  renderS();
+  send({ cmd: 'socialTweet', tabId });
+};
+let tweetTimer = null;
+$('s-tweet').oninput = () => {
+  const text = $('s-tweet').value;
+  if (st.sjob) st.sjob.tweet = text;
+  $('s-tw-copy').disabled = !text.trim();
+  clearTimeout(tweetTimer);
+  tweetTimer = setTimeout(() => send({ cmd: 'socialTweetText', tabId, text }), 300);
+};
+$('s-tw-copy').onclick = async () => {
+  await navigator.clipboard.writeText($('s-tweet').value);
+  $('s-tw-copy').textContent = 'Copied';
+  setTimeout(() => { $('s-tw-copy').textContent = 'Copy'; }, 1500);
 };
 $('s-reveal').onclick = () => send({ cmd: 'reveal', path: st.sjob && st.sjob.path });
 $('s-close').onclick = () => {
@@ -593,6 +629,7 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (msg.type === 'sjob' && msg.tabId === tabId && st) {
     // Keep what's being typed: the box is only refilled for a new prep.
     if (msg.sjob && st.sjob && msg.sjob.prep && titleKey(msg.sjob) === titleFilledFor) msg.sjob.title = $('s-title').value;
+    if (msg.sjob && st.sjob && msg.sjob.prep && tweetKey(msg.sjob) === tweetFilledFor) msg.sjob.tweet = $('s-tweet').value;
     st.sjob = msg.sjob;
     if (st.video) validate();
   }

@@ -27,6 +27,7 @@ Requests:
                                          -> Social edit: clip + words + generated title (cached)
   social_render {prep, title, captions}  -> 1080x1920 MP4 with title + captions
   social_title {prep}                    -> "{who} on {topic}" title from the Claude API (key in Keychain)
+  social_tweet {prep}                    -> tweet draft: '{who} on {topic}:' + a word-for-word quote
   layers                                 -> what's installed: core, transcribe, social
   install_layer {layer}                  -> downloads and sets up 'transcribe' or 'social'
 
@@ -46,7 +47,7 @@ BREW = next((d for d in ("/opt/homebrew/bin", "/usr/local/bin") if os.path.exist
 YTDLP = os.path.join(BREW, "yt-dlp")
 FFMPEG = os.path.join(BREW, "ffmpeg")
 FFPROBE = os.path.join(BREW, "ffprobe")
-OUT_DIR = os.path.expanduser("~/Downloads/AliClip")
+OUT_DIR = os.path.expanduser("~/Downloads")  # straight into Downloads (no subfolder to hunt for)
 WORK_DIR = os.path.expanduser("~/Library/Caches/AliClip")
 SUPPORT_DIR = os.path.expanduser("~/Library/Application Support/AliClip")
 MODELS_DIR = os.path.join(SUPPORT_DIR, "models")
@@ -299,7 +300,7 @@ def cmd_job_finish(msg):
 
 
 def finish_job(msg, dest=None):
-    """Joins/trims a fetched job with ffmpeg; saves to `dest` or ~/Downloads/AliClip. Returns the path."""
+    """Joins/trims a fetched job with ffmpeg; saves to `dest` or ~/Downloads. Returns the path."""
     rid = msg["id"]
     job = _jobs.pop(str(msg["job"]))
     _close(job)
@@ -775,7 +776,7 @@ def cmd_reveal(msg):
 #                  re-timed to it), the video's own title as the default.
 # social_title  {prep} -> "{who} on {topic}" from the Claude API (on request). Kept on disk, so the helper can
 #                  quit between prep and render.
-# social_render {prep, title, captions} -> ~/Downloads/AliClip/{title}_{in}-{out}_social.mp4
+# social_render {prep, title, captions} -> ~/Downloads/{title}_{in}-{out}_social.mp4
 
 SOCIAL_DIR = os.path.join(WORK_DIR, "social")
 FONT_DIRS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts"),
@@ -791,10 +792,10 @@ TITLE_MODEL = "claude-opus-5-5"
 # Instagram crops 55 px off each side on tall phones.
 VID_TOP_MIN, VID_BOT_MAX = 420, 1420   # the picture lives inside this band
 SQUARE = 1000                          # vertical sources: centre-cropped square, 1000 px
-TITLE_GAP, CAP_GAP = 30, 80            # bubble bottom -> picture top; picture bottom -> caption centre
+TITLE_GAP, CAP_GAP = 30, 60            # bubble bottom -> picture top; picture bottom -> caption centre
 CAP_Y_MAX = 1495                       # caption centre (block ~1445-1545)
 T_SIZE, T_LH, T_PX, T_R, T_MAXW = 52, 70, 20, 13, 900  # title bubble
-C_SIZE, C_MAXW = 86, 760               # captions: Open Sans Bold 86, white, soft shadow
+C_SIZE, C_MAXW = 44, 760               # captions: Open Sans Bold 44 (2 steps under the title's 52), white, soft shadow
 
 
 def _font(size):
@@ -1054,19 +1055,19 @@ def caption_cues(words, total):
     return [[max(0.0, a - 0.12), max(0.0, b - 0.12), x] for a, b, x in cues if b - a > 0.05]
 
 
-def caption_image(text, width=SW, height=220):
+def caption_image(text, width=SW, height=120):
     """One cue: Open Sans Bold 86, white, a soft dark shadow (offset 4,5, ~34% black,
     blur 5), shrunk only if wider than 760 px."""
     from PIL import Image, ImageDraw, ImageFilter
     size = C_SIZE
     d0 = ImageDraw.Draw(Image.new("L", (1, 1)))
-    while size > 48 and d0.textlength(text, font=_font(size)) > C_MAXW:
+    while size > 30 and d0.textlength(text, font=_font(size)) > C_MAXW:
         size -= 2
     f = _font(size)
     im = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     sh = Image.new("L", (width, height), 0)
-    ImageDraw.Draw(sh).text((width / 2 + 4, height / 2 + 5), text, font=f, fill=87, anchor="mm")
-    sh = sh.filter(ImageFilter.GaussianBlur(5))
+    ImageDraw.Draw(sh).text((width / 2 + 2, height / 2 + 3), text, font=f, fill=87, anchor="mm")
+    sh = sh.filter(ImageFilter.GaussianBlur(3))
     im.paste(Image.new("RGBA", (width, height), (0, 0, 0, 255)), (0, 0), sh)
     ImageDraw.Draw(im).text((width / 2, height / 2), text, font=f, fill="white", anchor="mm")
     return im
@@ -1124,6 +1125,8 @@ def _trim_words(t, n):
 
 TITLE_PROMPT = """You write the on-screen title for a short vertical social video clipped from a longer video.
 
+The images are stills from this section. When the material names more than one person, use them (who is on screen, on-screen name captions) to tell who is speaking in this section.
+
 Format: "{who} on {topic}"
 - who: what makes the speaker worth listening to, mostly taken from the video title, channel and description: company + role + name ("Nvidia CEO Jensen Huang"), or a famous name alone ("Elon Musk"). If the speaker is the channel's host, use the channel or host name. Never guess a name you can't see in the material.
 - topic: what THIS section is about, from its transcript (not the whole video): the specific claim or subject in 2-6 plain words ("China export rules", "why he sold his Tesla shares"), not the mood.
@@ -1154,13 +1157,7 @@ def api_key():
     return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
 
 
-def claude_title(ctx, info, words):
-    """"{who} on {topic}" from the Claude API (key in the Keychain). Raises with a short,
-    plain message the popup shows."""
-    key = api_key()
-    if not key:
-        raise RuntimeError("NO_KEY")
-    import anthropic
+def _fill(template, ctx, info, words):
     info = info or {}
     vals = {
         "vtitle": info.get("title") or ctx.get("title") or "",
@@ -1170,21 +1167,47 @@ def claude_title(ctx, info, words):
         "desc": (info.get("description") or ctx.get("description") or "")[:1200],
         "transcript": " ".join(w for _, w in words)[:3000] or "(no speech)",
     }
-    prompt = TITLE_PROMPT
     for k, v in vals.items():
-        prompt = prompt.replace("{" + k + "}", str(v))
-    client = anthropic.Anthropic(api_key=key, timeout=45.0, max_retries=2)
+        template = template.replace("{" + k + "}", str(v))
+    return template
+
+
+def clip_frames(meta, n=2, width=768):
+    """A few JPEG stills from the prepared clip (base64), so Claude can see who is on screen
+    and read on-screen name captions: a transcript alone can't tell two guests apart."""
+    import base64 as b64
+    out, dur = [], float(meta.get("duration") or 0)
+    for k in range(n):
+        t = dur * (0.3 + 0.4 * k / max(1, n - 1)) if dur else 0
+        r = subprocess.run([FFMPEG, "-v", "error", "-ss", f"{t:.2f}", "-i", meta["clip"], "-frames:v", "1",
+                            "-vf", f"scale={width}:-2", "-q:v", "4", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+                           capture_output=True, env=ENV, timeout=60)
+        if r.returncode == 0 and r.stdout:
+            out.append(b64.b64encode(r.stdout).decode("ascii"))
+    return out
+
+
+def claude_json(prompt, props, what, frames=()):
+    """One Claude API call (key in the Keychain) returning a JSON object with string fields
+    `props`. Raises with a short, plain message the popup shows ("NO_KEY" when there's no key)."""
+    key = api_key()
+    if not key:
+        raise RuntimeError("NO_KEY")
+    import anthropic
+    client = anthropic.Anthropic(api_key=key, timeout=60.0, max_retries=2)
     try:
         # Server-side fallback: if Opus declines (a safety false positive), the API retries on
         # another model inside the same call.
         resp = client.beta.messages.create(
             model=TITLE_MODEL, max_tokens=16000,
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-            messages=[{"role": "user", "content": prompt}],
+            messages=[{"role": "user", "content": [
+                *({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": f}} for f in frames),
+                {"type": "text", "text": prompt}]}],
             output_config={"effort": "medium", "format": {"type": "json_schema", "schema": {
                 "type": "object",
-                "properties": {"who": {"type": "string"}, "topic": {"type": "string"}},
-                "required": ["who", "topic"], "additionalProperties": False}}},
+                "properties": {k: {"type": "string"} for k in props},
+                "required": list(props), "additionalProperties": False}}},
         )
     except anthropic.AuthenticationError:
         raise RuntimeError("The Claude API key was refused. Check it, then add it again.")
@@ -1197,9 +1220,14 @@ def claude_title(ctx, info, words):
     except anthropic.APIConnectionError:
         raise RuntimeError("Couldn't reach Claude. Check the internet connection.")
     if resp.stop_reason == "refusal":
-        raise RuntimeError("Claude declined to write a title for this one.")
+        raise RuntimeError(f"Claude declined to write a {what} for this one.")
     text = next((b.text for b in resp.content if b.type == "text"), "")
-    j = json.loads(text)
+    return json.loads(text)
+
+
+def claude_title(ctx, info, words, frames=()):
+    """"{who} on {topic}", as 2 lines."""
+    j = claude_json(_fill(TITLE_PROMPT, ctx, info, words), ("who", "topic"), "title", frames)
     # Built here, so the format never drifts: line 1 = who, line 2 = "on {topic}".
     who = title_style(re.sub(r"\s+on\s*$", "", j.get("who", "").strip()))
     topic = title_style(re.sub(r"^\s*on\s+", "", j.get("topic", "").strip(), flags=re.I))
@@ -1209,14 +1237,67 @@ def claude_title(ctx, info, words):
     return lines
 
 
-def cmd_social_title(msg):
-    d = _prep_dir(msg["prep"])
+TWEET_PROMPT = """You draft a short tweet to post with a vertical video clipped from a longer video.
+The images are stills from this section. When the material names more than one person, use them (who is on screen, on-screen name captions) to tell who is speaking in this section.
+
+Give two parts:
+- intro: "{who} on {topic}". who = what makes the speaker worth listening to, from the video title, channel and description: role + name ("CEO Arkady Volozh", "Elon Musk"). When the company is listed on a US stock exchange, put its cashtag in front instead of its name ("$NBIS CEO Arkady Volozh", "$NVDA CEO Jensen Huang"); otherwise the company name ("OpenAI CEO Sam Altman"). Never guess a name you can't see in the material. topic = what this section is about, 2-6 plain words, lowercase except names. No colon at the end (it is added for you).
+- quote: the single most striking, specific line the speaker says in this section, copied word for word from the transcript. You may drop filler ("um", "you know", "like") and a false start, nothing else: no rewording, no added words, no quotation marks. One sentence, under 200 characters. Prefer a concrete claim, number or prediction over a general statement.
+
+Video title: {vtitle}
+Channel / uploader: {channel}
+Site: {site}
+Page title: {ptitle}
+Description (start): {desc}
+
+Transcript of the section:
+{transcript}
+"""
+
+_norm_words = lambda t: re.findall(r"[a-z0-9$%']+", t.lower().replace("’", "'"))
+
+
+def _in_transcript(quote, words):
+    """True when every word of the quote appears in the transcript, in order (filler may be skipped)."""
+    q, src = _norm_words(quote), _norm_words(" ".join(w for _, w in words))
+    i = 0
+    for w in src:
+        if i < len(q) and w == q[i]:
+            i += 1
+    return bool(q) and i == len(q)
+
+
+def claude_tweet(ctx, info, words, frames=()):
+    """'{intro}:\n\n"{quote}"' with the quote checked against the transcript (one retry)."""
+    prompt = _fill(TWEET_PROMPT, ctx, info, words)
+    for attempt in range(2):
+        j = claude_json(prompt, ("intro", "quote"), "tweet", frames)
+        intro = re.sub(r"[\s:]+$", "", j.get("intro", "").strip())
+        quote = j.get("quote", "").strip().strip("\"“”").strip()
+        if intro and quote and _in_transcript(quote, words):
+            break
+        prompt += "\nYour last quote wasn't word for word from the transcript. Copy the sentence exactly.\n"
+    if not intro or not quote:
+        raise RuntimeError("Claude returned an empty tweet. Try again.")
+    return f'{intro}:\n\n"{quote}"'
+
+
+def _prep_meta(prep):
     try:
-        meta = json.load(open(os.path.join(d, "prep.json")))
+        return json.load(open(os.path.join(_prep_dir(prep), "prep.json")))
     except (OSError, ValueError):
         raise RuntimeError("The prepared clip is gone. Click Social clip again.")
-    lines = claude_title(meta.get("context") or {}, meta.get("info") or {}, meta.get("words") or [])
+
+
+def cmd_social_title(msg):
+    meta = _prep_meta(msg["prep"])
+    lines = claude_title(meta.get("context") or {}, meta.get("info") or {}, meta.get("words") or [], clip_frames(meta))
     return {"title": "\n".join(lines)}
+
+
+def cmd_social_tweet(msg):
+    meta = _prep_meta(msg["prep"])
+    return {"tweet": claude_tweet(meta.get("context") or {}, meta.get("info") or {}, meta.get("words") or [], clip_frames(meta))}
 
 
 # ---- YouTube: video info + uploaded captions (auto-captions have no punctuation, so
@@ -1380,7 +1461,7 @@ def social_render(meta, title_text, captions, dest, rid, work):
         rel = [[t - meta["t0"], w] for t, w in meta["words"] if -0.2 <= t - meta["t0"] < total]
         cues = caption_cues(rel, total)
     if cues:
-        ch = 220
+        ch = 120
         blank = os.path.join(work, "c_blank.png")
         caption_image("", height=ch).save(blank)
         lst, t = ["ffconcat version 1.0"], 0.0
@@ -1681,10 +1762,11 @@ COMMANDS = {
     "yt_transcript": cmd_yt_transcript, "captions_transcript": cmd_captions_transcript,
     "job_transcribe": cmd_job_transcribe, "save_text": cmd_save_text, "file_transcribe": cmd_file_transcribe,
     "social_prep": cmd_social_prep, "social_render": cmd_social_render, "social_title": cmd_social_title,
+    "social_tweet": cmd_social_tweet,
     "layers": cmd_layers, "install_layer": cmd_install_layer,
 }
 SLOW = {"ytdlp", "yt_formats", "job_finish", "yt_transcript", "job_transcribe", "file_transcribe", "social_prep", "social_render",
-        "layers", "install_layer"}
+        "social_title", "social_tweet", "layers", "install_layer"}
 
 
 def handle(msg):

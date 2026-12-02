@@ -56,7 +56,7 @@ if [ ${#missing[@]} -gt 0 ]; then
 fi
 PY="$BREW_BIN/python3"
 
-mkdir -p "$DEST_DIR/fonts" "$HOST_DIR" "$HOME/Downloads/AliClip"
+mkdir -p "$DEST_DIR/fonts" "$HOST_DIR" "$HOME/Downloads"
 # The helper runs with Homebrew's Python (Chrome starts it with a bare PATH).
 { echo "#!$PY"; tail -n +2 "$HERE/helper/aliclip_host.py"; } > "$DEST_DIR/aliclip_host.py"
 chmod 755 "$DEST_DIR/aliclip_host.py"
@@ -145,4 +145,4 @@ if [ "$(echo "$STATUS" | field "['social']['installed']")" = "True" ]; then
     echo "                                 security add-generic-password -U -a \"\$USER\" -s \"AliClip Anthropic API key\" -w"
   fi
 fi
-echo "  Saves to:                      $HOME/Downloads/AliClip"
+echo "  Saves to:                      $HOME/Downloads"

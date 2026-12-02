@@ -10,7 +10,7 @@ Everything runs on your Mac. AliClip doesn't have an account, a server or a subs
 - **Transcripts** (optional): **Extract transcript** gives you the text of the whole video or your section, one sentence per line with timestamps. Copy it or save it as a `.txt`. It uses the video's own captions when there are any; otherwise it turns the speech into text on your Mac.
 - **Social clips** (optional): **Social clip** turns up to 3 minutes into a 1080×1920 video: the picture in the middle, a title bubble above it, word-by-word captions below it.
 
-Files save to `~/Downloads/AliClip/`.
+Files save to `~/Downloads/`.
 
 ## What you need
 
@@ -56,7 +56,19 @@ Keep the AliClip folder where it is after loading it: Chrome runs the extension 
 
 **Social clip titles** start as the video's own title. Edit it in the box (two lines; the line break is where the bubble breaks), untick **Captions** if you don't want them, and click **Render**.
 
-**Write with Claude** (optional) writes a "who on what" title from the section's transcript, like "Nvidia CEO Jensen Huang / on China export rules". It calls the Claude API (Claude Opus 5.5) with the video's title, the page title, the channel, the description and the section's transcript, nothing else. It takes about 5 seconds and costs about 1–2 cents per title. It needs your own Anthropic API key, saved once in the macOS Keychain (never in a file). In Terminal, run this and paste the key when it asks (nothing shows while you paste):
+**Write with Claude** (optional) writes a "who on what" title from the section's transcript, like "Nvidia CEO Jensen Huang / on China export rules".
+
+**Generate tweet** (optional) drafts a tweet to post with the clip: who's speaking and on what, then their most quotable line from the section, word for word, e.g.
+
+```text
+$NBIS CEO Arkady Volozh on AI data centers:
+
+"quote from the section"
+```
+
+Edit it in the box, then click **Copy**.
+
+Both call the Claude API (Claude Opus 5.5) with the video's title, the page title, the channel, the description, the section's transcript and two still frames from the clip (so it can tell which guest is speaking), nothing else. Each takes about 3–5 seconds and costs a cent or two. They need your own Anthropic API key, saved once in the macOS Keychain (never in a file). In Terminal, run this and paste the key when it asks (nothing shows while you paste):
 
 ```bash
 security add-generic-password -U -a "$USER" -s "AliClip Anthropic API key" -w
@@ -75,7 +87,7 @@ security add-generic-password -U -a "$USER" -s "AliClip Anthropic API key" -w
 - **After updating AliClip** (new download or `git pull`): run `bash install.sh` again, then click the reload icon on AliClip at `chrome://extensions`. Don't click Remove: that's not needed and you'd have to load it again.
 - **YouTube downloads stop working**: YouTube changes often. Run `brew upgrade yt-dlp`.
 - **"Press play on the video first"** while it's playing: reload the page and press play again.
-- **"No Claude API key yet"** after Write with Claude: save the key with the `security add-generic-password` command above. If it says the key was refused, run the command again with a working key.
+- **"No Claude API key yet"** after Write with Claude or Generate tweet: save the key with the `security add-generic-password` command above. If it says the key was refused, run the command again with a working key.
 - **Transcripts or Social clips ask to install again** after a Homebrew update: Homebrew moved to a new Python version. Click Install (it only fetches the small Python packages again).
 
 ## Please use it fairly

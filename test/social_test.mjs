@@ -62,6 +62,8 @@ console.log(`\nprep in ${secs()} s:`, JSON.stringify({ ...p, id: undefined, type
 if (process.env.AI !== '0') {
   try { const t = await call('social_title', { prep }); console.log('Claude title:', JSON.stringify(t.title)); }
   catch (e) { console.log('Claude title failed:', e.message.split('\n')[0]); }
+  try { const t = await call('social_tweet', { prep }); console.log('Tweet:\n' + t.tweet); }
+  catch (e) { console.log('Tweet failed:', e.message.split('\n')[0]); }
 }
 const r = await call('social_render', { prep, title: process.env.TITLE ? process.env.TITLE.replace(/\\n/g, '\n') : p.title, captions: process.env.CAPS !== '0' });
 console.log(`\nrendered in ${secs()} s total:`, JSON.stringify({ path: r.path, layout: r.layout, cues: r.cues, lines: r.lines }));

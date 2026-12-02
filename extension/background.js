@@ -828,6 +828,23 @@ async function aiTitle(tabId) {
   armIdle();
 }
 
+// "Generate tweet": '{who} on {topic}:' + a word-for-word quote from the section.
+async function aiTweet(tabId) {
+  const sj = sjobs[tabId];
+  if (!sj || !sj.prep || (sj.tw && sj.tw.state === 'running')) return;
+  sj.tw = { state: 'running' };
+  pushS(tabId);
+  try {
+    const r = await helper('social_tweet', { prep: sj.prep });
+    Object.assign(sj, { tweet: r.tweet, tweetRev: (sj.tweetRev || 0) + 1, tw: { state: 'done' } });
+  } catch (e) {
+    const m = String((e && e.message) || e);
+    sj.tw = m === 'NO_KEY' ? { state: 'error', noKey: true, error: 'No Claude API key yet.' } : { state: 'error', ...friendly(e, null) };
+  }
+  pushS(tabId);
+  armIdle();
+}
+
 async function renderSocial(tabId, { title, captions }) {
   const sj = sjobs[tabId];
   if (!sj || !sj.prep || sBusy(sj)) return sj;
@@ -889,6 +906,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       case 'social': startSocial(msg.tabId, msg); return { ok: true };
       case 'socialRender': renderSocial(msg.tabId, msg); return { ok: true };
       case 'socialAI': aiTitle(msg.tabId); return { ok: true };
+      case 'socialTweet': aiTweet(msg.tabId); return { ok: true };
+      case 'socialTweetText': if (sjobs[msg.tabId]) sjobs[msg.tabId].tweet = msg.text; return { ok: true };
       case 'socialTitle': if (sjobs[msg.tabId] && !sBusy(sjobs[msg.tabId])) sjobs[msg.tabId].title = msg.title; return { ok: true };
       case 'socialClose': if (sjobs[msg.tabId] && !sBusy(sjobs[msg.tabId])) sjobs[msg.tabId].closed = true; return { ok: true };
       case 'transcript': startTranscript(msg.tabId, msg); return { ok: true };

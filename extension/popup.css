@@ -93,3 +93,8 @@ label.check input { width: auto; margin: 0; accent-color: var(--accent); }
 #i-fill { height: 100%; width: 0; background: var(--accent); transition: width .25s; }
 #i-err:empty { display: none; }
 .box.flash { border-color: var(--accent); }
+.s-tweet { display: grid; gap: 6px; margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--line); }
+.s-btns { display: inline-flex; gap: 6px; }
+#s-tweet { text-align: left; font-weight: 400; }
+#s-tw-note:empty { display: none; }
+#s-tw-note.err { color: var(--err); }

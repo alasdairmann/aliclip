@@ -40,6 +40,6 @@ Follow these steps when the user asks to set up AliClip. Run commands from this 
    4. Click the puzzle-piece icon in Chrome's toolbar and pin **AliClip**.
    5. Reload any tab that already has a video open, press play, and click the AliClip icon.
 
-7. **Finish** with a two-line summary: what's installed, and that files save to `~/Downloads/AliClip`.
+7. **Finish** with a two-line summary: what's installed, and that files save to `~/Downloads`.
 
 Never ask for or handle the user's passwords, cookies or site logins. AliClip doesn't need them.

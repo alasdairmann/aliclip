@@ -1,0 +1,126 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="brand"><img src="icons/logo.svg" width="20" height="20" alt="">AliClip</span>
+  </header>
+
+  <main id="loading" class="msg">Looking for video…</main>
+
+  <section id="setup" class="box" hidden>
+    <p><b>One-time setup.</b> AliClip needs its Mac helper. Open Terminal in the AliClip folder, run this, then reopen AliClip:</p>
+    <code id="setup-cmd">bash install.sh</code>
+    <button id="copy-setup" class="small">Copy command</button>
+  </section>
+
+  <main id="message" class="msg" hidden></main>
+
+  <main id="ready" hidden>
+    <div class="card">
+      <div class="title-row">
+        <div id="title" class="title"></div>
+        <div class="fmt" id="fmt" hidden>
+          <button id="fmt-btn" class="fmt-btn" aria-haspopup="listbox" aria-expanded="false" title="Quality and format">
+            <span id="fmt-label"></span>
+            <svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div id="fmt-menu" class="fmt-menu" role="listbox" hidden></div>
+        </div>
+      </div>
+      <div class="meta"><span id="meta"></span>
+        <span id="switcher" hidden><button id="prev" class="link" title="Previous video">‹</button><span id="which"></span><button id="next" class="link" title="Next video">›</button></span>
+      </div>
+    </div>
+
+    <div id="protected" class="box warn" hidden>Protected video, can't be saved.</div>
+
+    <div id="controls">
+      <div class="times">
+        <label>From <input id="from" type="text" placeholder="0:00" autocomplete="off" spellcheck="false"></label>
+        <label>To <input id="to" type="text" placeholder="end" autocomplete="off" spellcheck="false"></label>
+        <button id="next-minute" title="From = where the video is now, To = one minute later">Select next minute</button>
+      </div>
+      <div class="row time-row">
+        <span id="time-error" class="hint err"></span>
+        <button id="clear-times" class="link small" hidden>Clear</button>
+      </div>
+      <button id="download" class="primary">Download video</button>
+
+      <div id="transcript-slot" class="section">
+        <div class="row" id="tr-start">
+          <button id="extract">Extract transcript</button>
+          <span id="tr-scope" class="hint"></span>
+        </div>
+        <div id="tr-run" hidden>
+          <div class="bar"><div id="tr-fill"></div></div>
+          <div id="tr-text" class="hint"></div>
+        </div>
+        <div id="tr-done" hidden>
+          <div class="row">
+            <button id="tr-copy" class="primary">Copy</button>
+            <button id="tr-save">Download</button>
+          </div>
+          <label class="check"><input id="tr-ts" type="checkbox" checked> Include timestamps</label>
+          <div id="tr-info" class="hint"></div>
+        </div>
+        <div id="tr-err" class="hint err"></div>
+      </div>
+
+      <div id="social-slot" class="section">
+        <div class="row" id="s-start">
+          <button id="social">Social clip</button>
+          <span id="s-what" class="hint"></span>
+        </div>
+        <div id="social-panel" class="social" hidden>
+          <div class="s-head">
+            <span class="s-name">Social clip</span>
+            <span id="s-scope" class="hint"></span>
+            <button id="s-close" class="link" title="Close">×</button>
+          </div>
+          <div class="s-titlebar">
+            <label class="s-label" for="s-title">Title</label>
+            <button id="s-ai" class="small" title="Write a &quot;who on what&quot; title from this section's transcript">Write with Claude</button>
+          </div>
+          <textarea id="s-title" rows="2" spellcheck="true" placeholder="Title"></textarea>
+          <div id="s-note" class="hint"></div>
+          <div class="s-row">
+            <label class="check"><input id="s-caps" type="checkbox" checked> Captions</label>
+            <button id="s-render" class="primary">Render</button>
+          </div>
+          <div id="s-run" hidden>
+            <div class="bar"><div id="s-fill"></div></div>
+            <div id="s-text" class="hint"></div>
+          </div>
+          <div id="s-done" class="s-done" hidden><span>Saved</span><button id="s-reveal" class="small">Show in Finder</button></div>
+          <div id="s-err" class="hint err"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="install" class="install" hidden>
+    <div id="i-text"></div>
+    <div id="i-ask" class="row">
+      <button id="i-yes" class="primary">Install</button>
+      <button id="i-no">Not now</button>
+    </div>
+    <div id="i-run" hidden>
+      <div class="bar"><div id="i-fill"></div></div>
+      <div id="i-stage" class="hint"></div>
+    </div>
+    <div id="i-err" class="hint err"></div>
+  </div>
+
+  <footer id="job" hidden>
+    <div class="bar"><div id="bar-fill"></div></div>
+    <div id="job-text" class="hint"></div>
+    <div id="job-actions"></div>
+  </footer>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

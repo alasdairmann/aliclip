@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "AliClip",
+  "version": "1.4.0",
+  "description": "Save the video playing in this tab, or a section of it. Optional transcripts and vertical social clips.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoQjM22D+UJBMP16yjMHT9lKLCwJkxAPHd7Qo08XScZ0suIetrWnzKSdqRRcSTPTkOd/jF/ZjXXHeLTJ5DF0Id/XShHdsywrFu2wFH4SdnzzJG/du5B1xKhMyLvV2cQBxCB9n1vIVXNXk0q+9EHYxMBRABf8C8NvkkIsXvVOBiMMremvNGzSNzNw2JCfxtaeWvzm+y+pqNwFyI+OuwTIQphe7zC3wYHBFwntYkOuQYt5xpq5IhAt5J6piBRJTtQEDlgbZcI11/gmwnRDQrwwvWcItJDNH4l1+lcfIKyqnpFqNo7x3W1/eQDACGmJu9UnE2QcyhfRm0T2v3qjwNa9bdQIDAQAB",
+  "permissions": ["webRequest", "storage", "scripting", "nativeMessaging", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "AliClip", "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" } },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

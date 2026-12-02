@@ -783,7 +783,7 @@ FONT_DIRS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts"),
 SW, SH = 1080, 1920
 MAX_SOCIAL = 180.5  # seconds
 KEY_SERVICE = "AliClip Anthropic API key"  # macOS Keychain item holding the Claude API key (never in the repo)
-TITLE_MODEL = "claude-haiku-5-5"
+TITLE_MODEL = "claude-opus-5-5"
 
 # Layout (video px of the 1080x1920 frame). Safe zones: the app header covers y 0-235 (title bubble top >= 240);
 # captions <= 760 wide (x 160-920, clear of the action rail below y 1040) with
@@ -1175,10 +1175,13 @@ def claude_title(ctx, info, words):
         prompt = prompt.replace("{" + k + "}", str(v))
     client = anthropic.Anthropic(api_key=key, timeout=45.0, max_retries=2)
     try:
-        resp = client.messages.create(
-            model=TITLE_MODEL, max_tokens=2000,
+        # Server-side fallback: if Opus declines (a safety false positive), the API retries on
+        # another model inside the same call.
+        resp = client.beta.messages.create(
+            model=TITLE_MODEL, max_tokens=16000,
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
             messages=[{"role": "user", "content": prompt}],
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": {
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": {
                 "type": "object",
                 "properties": {"who": {"type": "string"}, "topic": {"type": "string"}},
                 "required": ["who", "topic"], "additionalProperties": False}}},

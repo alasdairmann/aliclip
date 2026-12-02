@@ -56,7 +56,7 @@ Keep the AliClip folder where it is after loading it: Chrome runs the extension 
 
 **Social clip titles** start as the video's own title. Edit it in the box (two lines; the line break is where the bubble breaks), untick **Captions** if you don't want them, and click **Render**.
 
-**Write with Claude** (optional) writes a "who on what" title from the section's transcript, like "Nvidia CEO Jensen Huang / on China export rules". It calls the Claude API with the video's title, channel, description and the section's transcript, nothing else, and costs a fraction of a cent per title. It needs your own Anthropic API key, saved once in the macOS Keychain (never in a file). In Terminal, run this and paste the key when it asks (nothing shows while you paste):
+**Write with Claude** (optional) writes a "who on what" title from the section's transcript, like "Nvidia CEO Jensen Huang / on China export rules". It calls the Claude API (Claude Opus 5.5) with the video's title, the page title, the channel, the description and the section's transcript, nothing else. It takes about 5 seconds and costs about 1–2 cents per title. It needs your own Anthropic API key, saved once in the macOS Keychain (never in a file). In Terminal, run this and paste the key when it asks (nothing shows while you paste):
 
 ```bash
 security add-generic-password -U -a "$USER" -s "AliClip Anthropic API key" -w

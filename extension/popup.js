@@ -513,11 +513,39 @@ function start() {
 }
 
 $('download').onclick = start;
-$('from').oninput = $('to').oninput = () => { socialAsk = ''; validate(); };
+// From/To survive closing the popup (e.g. clicking back on the video to find the end point):
+// kept per tab in session storage, and only restored while the tab is still on the same page.
+let pageKey = null;
+const timesKey = () => `times:${tabId}`;
+const samePage = (url) => {
+  try {
+    const u = new URL(url);
+    u.hash = '';
+    u.searchParams.delete('t'); // YouTube adds/changes &t= while you watch
+    return u.toString();
+  } catch { return url || ''; }
+};
+function saveTimes() {
+  if (tabId == null) return;
+  chrome.storage.session.set({ [timesKey()]: { page: pageKey, from: $('from').value, to: $('to').value } });
+}
+async function restoreTimes(tab) {
+  pageKey = samePage(tab.url);
+  const saved = (await chrome.storage.session.get(timesKey()))[timesKey()];
+  if (saved && saved.page === pageKey) {
+    $('from').value = saved.from || '';
+    $('to').value = saved.to || '';
+  } else if (saved) {
+    chrome.storage.session.remove(timesKey());
+  }
+}
+
+$('from').oninput = $('to').oninput = () => { socialAsk = ''; saveTimes(); validate(); };
 $('clear-times').onclick = () => {
   socialAsk = '';
   $('from').value = '';
   $('to').value = '';
+  saveTimes();
   validate();
 };
 
@@ -530,6 +558,7 @@ $('next-minute').onclick = async () => {
   $('from').value = fmt(from);
   $('to').value = fmt(Math.min(from + 60, dur));
   socialAsk = '';
+  saveTimes();
   validate();
 };
 
@@ -588,5 +617,6 @@ chrome.runtime.onMessage.addListener((msg) => {
 (async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab.id;
+  await restoreTimes(tab);
   await refresh();
 })();

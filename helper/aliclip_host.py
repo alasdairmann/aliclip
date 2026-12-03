@@ -40,7 +40,7 @@ host at 64 MiB) and are written straight to disk, so nothing large is held in me
 """
 import base64, json, os, re, shutil, struct, subprocess, sys, threading, time, traceback
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 # Homebrew lives in /opt/homebrew on Apple silicon and /usr/local on Intel Macs.
 BREW = next((d for d in ("/opt/homebrew/bin", "/usr/local/bin") if os.path.exists(os.path.join(d, "ffmpeg"))),
             "/opt/homebrew/bin")
@@ -60,6 +60,69 @@ ENV = dict(os.environ, PATH=f"{BREW}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/
 
 _out_lock = threading.Lock()
 _jobs = {}  # job id -> {"dir": path, "files": {track: fileobj}}
+
+
+# ---------- cancelling ----------
+# Each request runs with its id in a thread-local. Every process it starts (yt-dlp,
+# ffmpeg, ...) is tracked under that id in its own process group, so a "cancel"
+# message can stop the whole tree. Requests check `cancelled()` between steps.
+
+_tl = threading.local()
+_cancel_lock = threading.Lock()
+_cancelled = set()  # request ids the extension cancelled
+_procs = {}  # request id -> [Popen]
+
+
+class Cancelled(Exception):
+    pass
+
+
+def cancelled(rid=None):
+    rid = getattr(_tl, "rid", None) if rid is None else rid
+    return rid is not None and rid in _cancelled
+
+
+def check_cancel(rid=None):
+    if cancelled(rid):
+        raise Cancelled()
+
+
+class _TrackedPopen(subprocess.Popen):
+    def __init__(self, *a, **kw):
+        rid = getattr(_tl, "rid", None)
+        check_cancel(rid)
+        kw.setdefault("start_new_session", True)
+        super().__init__(*a, **kw)
+        if rid is not None:
+            with _cancel_lock:
+                _procs.setdefault(rid, []).append(self)
+            if cancelled(rid):  # cancel arrived while starting
+                _kill(self)
+
+
+subprocess.Popen = _TrackedPopen  # subprocess.run uses it too
+
+
+def _kill(p):
+    if p.poll() is not None:
+        return
+    try:
+        os.killpg(p.pid, 15)
+    except OSError:
+        try:
+            p.terminate()
+        except OSError:
+            pass
+
+
+def cmd_cancel(msg):
+    target = msg.get("target")
+    with _cancel_lock:
+        _cancelled.add(target)
+        procs = list(_procs.get(target, []))
+    for p in procs:
+        _kill(p)
+    return {"ok": True}
 
 
 # ---------- protocol ----------
@@ -143,6 +206,11 @@ def run_ffmpeg(args, total, rid):
                 send({"id": rid, "type": "progress", "stage": "saving", "progress": frac})
     err = p.stderr.read()
     p.wait()
+    if cancelled(rid):
+        out = args[-1] if args else ""
+        if isinstance(out, str) and out.startswith(OUT_DIR + os.sep) and os.path.isfile(out):
+            os.remove(out)
+        raise Cancelled()
     if p.returncode != 0:
         raise RuntimeError("ffmpeg failed: " + err.strip()[-600:])
 
@@ -219,7 +287,8 @@ def cmd_ytdlp(msg):
 def ytdlp_download(rid, url, start, end, height, mp3, dest):
     """yt-dlp to `dest` (its extension may change); returns the saved path."""
     tmpl = dest[:-4] + ".%(ext)s"
-    cmd = [YTDLP, "--no-playlist", "--newline", "--no-mtime", "--no-part",
+    # --print implies --quiet, which hides progress: --progress turns it back on.
+    cmd = [YTDLP, "--no-playlist", "--newline", "--no-mtime", "--no-part", "--progress",
            "--progress-template", "download:ALIPROG %(progress._percent_str)s",
            "--print", "after_move:ALIPATH %(filepath)s",
            "-o", tmpl]
@@ -233,6 +302,7 @@ def ytdlp_download(rid, url, start, end, height, mp3, dest):
             # Exact cuts re-encode the section; yt-dlp's default (CRF 23) visibly softens 4K.
             cmd += ["--downloader-args", "ffmpeg_o:-c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p"]
     cmd.append(url)
+    t0 = time.time()
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=ENV)
     final, tail, streams, last_pct = None, [], 0, -1.0
     for line in p.stdout:
@@ -252,6 +322,16 @@ def ytdlp_download(rid, url, start, end, height, mp3, dest):
         elif "[Merger]" in line or "FixupM3u8" in line or "Remux" in line or "ffmpeg" in line.lower():
             send({"id": rid, "type": "progress", "stage": "saving", "progress": 0.97})
     p.wait()
+    if cancelled(rid):
+        import glob
+        stem = dest[:-4]
+        for f in glob.glob(glob.escape(stem) + ".*"):
+            try:
+                if os.path.getmtime(f) >= t0 - 1:
+                    os.remove(f)
+            except OSError:
+                pass
+        raise Cancelled()
     if p.returncode != 0 or not final or not os.path.exists(final):
         errs = [l for l in tail if "ERROR" in l] or tail[-5:]
         raise RuntimeError("yt-dlp failed: " + " | ".join(errs)[-600:])
@@ -452,6 +532,7 @@ def transcribe_wav(wav, t0, rid):
             end = pos + 17 * sr + int(np.argmin(e))
             if n - end < 3 * sr:  # never leave a tiny last chunk (sherpa crashes on it)
                 end = n
+        check_cancel(rid)
         words += _decode(r, a[pos:end], sr, t0 + pos / sr)
         pos = end
         if time.time() - last > 0.4:
@@ -676,7 +757,7 @@ def cmd_yt_transcript(msg):
         if res:
             return res
         send({"id": rid, "type": "progress", "stage": "audio", "progress": 0})
-        cmd = [YTDLP, "--no-playlist", "--newline", "--no-part", "-f", "ba[acodec^=mp4a]/ba/b",
+        cmd = [YTDLP, "--no-playlist", "--newline", "--no-part", "--progress", "-f", "ba[acodec^=mp4a]/ba/b",
                "--progress-template", "download:ALIPROG %(progress._percent_str)s",
                "--print", "after_move:ALIPATH %(filepath)s", "-o", os.path.join(tmp, "audio.%(ext)s")]
         # Whole audio track, cut locally: YouTube audio is ~1 MB a minute and a full
@@ -1448,6 +1529,7 @@ def social_render(meta, title_text, captions, dest, rid, work):
     else:
         fl.append(f"[0:v]scale={lay['vw']}:{lay['vh']}:flags=lanczos,setsar=1,pad={SW}:{SH}:{lay['x']}:{lay['y']}:black[b0]")
     cur, n = "b0", 1
+    send({"id": rid, "type": "progress", "stage": "title", "progress": 0})
     lines = title_lines(title_text)
     if lines:
         im, tx, ty = title_image(lines, bottom=lay["y"] - TITLE_GAP)
@@ -1457,7 +1539,9 @@ def social_render(meta, title_text, captions, dest, rid, work):
         fl.append(f"[{cur}][{n}:v]overlay={tx}:{ty}:eof_action=repeat[b{n}]")
         cur, n = f"b{n}", n + 1
     cues = []
+    check_cancel(rid)
     if captions and meta.get("words"):
+        send({"id": rid, "type": "progress", "stage": "captions", "progress": 0})
         rel = [[t - meta["t0"], w] for t, w in meta["words"] if -0.2 <= t - meta["t0"] < total]
         cues = caption_cues(rel, total)
     if cues:
@@ -1763,7 +1847,7 @@ COMMANDS = {
     "job_transcribe": cmd_job_transcribe, "save_text": cmd_save_text, "file_transcribe": cmd_file_transcribe,
     "social_prep": cmd_social_prep, "social_render": cmd_social_render, "social_title": cmd_social_title,
     "social_tweet": cmd_social_tweet,
-    "layers": cmd_layers, "install_layer": cmd_install_layer,
+    "layers": cmd_layers, "install_layer": cmd_install_layer, "cancel": cmd_cancel,
 }
 SLOW = {"ytdlp", "yt_formats", "job_finish", "yt_transcript", "job_transcribe", "file_transcribe", "social_prep", "social_render",
         "social_title", "social_tweet", "layers", "install_layer"}
@@ -1771,6 +1855,7 @@ SLOW = {"ytdlp", "yt_formats", "job_finish", "yt_transcript", "job_transcribe", 
 
 def handle(msg):
     rid = msg.get("id")
+    _tl.rid = rid
     try:
         fn = COMMANDS.get(msg.get("type"))
         if not fn:
@@ -1778,8 +1863,16 @@ def handle(msg):
         result = fn(msg)
         send({"id": rid, "type": "result", "ok": True, **(result or {})})
     except Exception as e:
-        send({"id": rid, "type": "result", "ok": False, "error": str(e) or e.__class__.__name__,
-              "trace": traceback.format_exc()[-1500:]})
+        if cancelled(rid) or isinstance(e, Cancelled):
+            send({"id": rid, "type": "result", "ok": False, "error": "CANCELLED"})
+        else:
+            send({"id": rid, "type": "result", "ok": False, "error": str(e) or e.__class__.__name__,
+                  "trace": traceback.format_exc()[-1500:]})
+    finally:
+        _tl.rid = None
+        with _cancel_lock:
+            _procs.pop(rid, None)
+            _cancelled.discard(rid)
 
 
 def main():

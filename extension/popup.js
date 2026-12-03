@@ -74,6 +74,22 @@ function running() {
   return !!(st && st.job && st.job.state === 'running');
 }
 
+// While a download or social clip is working, its button becomes Cancel.
+const cancelling = { job: false, social: false };
+function asCancel(btn, busy, what) {
+  if (!busy) cancelling[what] = false;
+  btn.classList.toggle('cancel', busy);
+  if (!busy) return false;
+  btn.textContent = cancelling[what] ? 'Cancelling…' : 'Cancel';
+  btn.disabled = cancelling[what];
+  return true;
+}
+function cancelRun(what) {
+  cancelling[what] = true;
+  send({ cmd: 'cancel', tabId, what });
+  validate();
+}
+
 let range = null; // valid From/To as {start, end}, or null (whole video)
 
 // ---------- quality / format (MP4 at a chosen quality, or MP3) ----------
@@ -196,6 +212,7 @@ function validate() {
   const mp3 = currentFormat().fmt === 'mp3';
   btn.textContent = range ? `Download section${mp3 ? ' as MP3' : ''} · ${fmtLen(b - a)}` : typed ? 'Download section' : mp3 ? 'Download MP3' : 'Download video';
   btn.disabled = busy || (typed && !range);
+  asCancel(btn, busy, 'job');
   if (socialAsk && !err) err = socialAsk;
   $('time-error').textContent = err;
   $('clear-times').hidden = !typed;
@@ -331,6 +348,8 @@ function renderS() {
   $('s-caps').disabled = prepping || rendering || prepFailed;
   $('s-render').disabled = prepping || rendering || prepFailed || ai.state === 'running' || !box.value.trim();
   $('s-render').textContent = sj.state === 'done' ? 'Render again' : 'Render';
+  $('s-render').classList.toggle('primary', !(prepping || rendering));
+  asCancel($('s-render'), prepping || rendering, 'social');
   $('s-note').textContent = ai.state === 'error' ? ai.error : '';
   $('s-note').classList.toggle('err', ai.state === 'error');
   if (ai.state === 'error' && ai.noKey) {
@@ -352,6 +371,7 @@ function renderS() {
   $('s-tw-note').classList.toggle('err', tw.state === 'error');
   if (tw.state === 'error' && tw.noKey) $('s-tw-note').innerHTML = KEY_HELP;
   $('s-run').hidden = !(prepping || rendering);
+  renderSteps(sj, prepping, rendering);
   const pct = Math.round((sj.progress || 0) * 100);
   $('s-fill').style.width = `${pct}%`;
   $('s-text').textContent = rendering ? `Rendering… ${pct}%` : {
@@ -359,6 +379,37 @@ function renderS() {
   }[sj.stage] || `Working… ${pct}%`;
   $('s-done').hidden = sj.state !== 'done';
   $('s-err').textContent = sj.state === 'error' ? (sj.error || 'Something went wrong.') : '';
+}
+
+// Small grey checklist under the bar: ✓ done, • still to do, the current step brighter.
+function renderSteps(sj, prepping, rendering) {
+  const ul = $('s-steps');
+  ul.textContent = '';
+  if (!prepping && !rendering) return;
+  const pct = Math.round((sj.progress || 0) * 100);
+  const prepAt = { starting: 0, downloading: 0, transcribing: 1 }[sj.stage] ?? 2;
+  const steps = [
+    ['Download clip', prepping ? prepAt : 3, 0],
+    ['Transcribe for captions', prepping ? prepAt : 3, 1],
+    ['Write title', prepping ? prepAt : 3, 2],
+  ];
+  if (rendering) {
+    const caps = $('s-caps').checked;
+    const at = { rendering: 2, captions: 1, title: 0 }[sj.stage] ?? 0;
+    steps.push(['Place title', at, 0]);
+    if (caps) steps.push(['Add captions', at, 1]);
+    steps.push(['Render video', at, 2, pct]);
+  }
+  for (const [label, at, i, p] of steps) {
+    const li = document.createElement('li');
+    const state = i < at ? 'done' : i === at ? 'active' : 'pending';
+    li.className = state;
+    const ic = document.createElement('span');
+    ic.className = 'ic';
+    ic.textContent = state === 'done' ? '✓' : '•';
+    li.append(ic, state === 'active' ? `${label}…${p > 0 ? ` ${p}%` : ''}` : label);
+    ul.append(li);
+  }
 }
 
 $('social').onclick = () => {
@@ -443,9 +494,10 @@ $('i-yes').onclick = () => {
 $('i-no').onclick = () => { pendingInstall = null; renderI(); };
 
 $('s-render').onclick = () => {
+  if (sBusy()) { cancelRun('social'); return; }
   const title = $('s-title').value;
   const captions = $('s-caps').checked;
-  Object.assign(st.sjob, { state: 'render', stage: 'rendering', progress: 0, title });
+  Object.assign(st.sjob, { state: 'render', stage: 'title', progress: 0, title });
   validate();
   send({ cmd: 'socialRender', tabId, title, captions });
 };
@@ -548,7 +600,7 @@ function start() {
   send(msg);
 }
 
-$('download').onclick = start;
+$('download').onclick = () => (running() ? cancelRun('job') : start());
 // From/To survive closing the popup (e.g. clicking back on the video to find the end point):
 // kept per tab in session storage, and only restored while the tab is still on the same page.
 let pageKey = null;

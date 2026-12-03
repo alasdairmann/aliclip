@@ -143,10 +143,15 @@ function armIdle() {
   }, 30000);
 }
 
-function helper(type, body = {}, onProgress) {
+// `ctl` (optional) records the request id, so the request can be cancelled.
+function helper(type, body = {}, onProgress, ctl) {
   clearTimeout(idleTimer);
   return new Promise((resolve, reject) => {
     const id = nextId++;
+    if (ctl) {
+      if (ctl.cancelled) { reject(new Error('CANCELLED')); return; }
+      ctl.rid = id;
+    }
     pending.set(id, { resolve, reject, onProgress });
     try { connect().postMessage({ id, type, ...body }); } catch (e) { pending.delete(id); reject(e); }
   });
@@ -465,6 +470,29 @@ function pushSoon(tabId) {
   pushTimer[tabId] = setTimeout(() => { pushTimer[tabId] = null; push(tabId); }, 250);
 }
 
+// ---------------- cancelling ----------------
+// One control per running download / social clip: Cancel aborts Chrome's own
+// fetches and tells the helper to stop the request it's running (yt-dlp, ffmpeg).
+const ctls = {}; // 'job:<tabId>' | 'social:<tabId>' -> {ac, rid, cancelled}
+
+function newCtl(key) {
+  const c = { ac: new AbortController(), rid: null, cancelled: false };
+  ctls[key] = c;
+  return c;
+}
+
+function cancel(tabId, what) {
+  const c = ctls[`${what}:${tabId}`];
+  if (!c || c.cancelled) return { ok: false };
+  c.cancelled = true;
+  c.ac.abort();
+  if (c.rid != null && port) helper('cancel', { target: c.rid }).catch(() => {});
+  return { ok: true };
+}
+
+const wasCancelled = (c, e) => c.cancelled || String((e && e.message) || e) === 'CANCELLED';
+const checkCtl = (c) => { if (c.cancelled) throw new Error('CANCELLED'); };
+
 function friendly(e, kind) {
   const m = String((e && e.message) || e);
   if (m === 'PROTECTED') return { error: "Protected video, can't be saved." };
@@ -492,6 +520,7 @@ async function startJob(tabId, { mode, start, end, videoKey, height, fmt }) {
   let kind = null;
   const hostJob = 'j' + job.id;
   let hostStarted = false;
+  const ctl = newCtl(`job:${tabId}`);
   try {
     const tab = await readTab(tabId);
     const v = tab.videos.find((x) => x.key === videoKey) || tab.videos[0];
@@ -499,6 +528,7 @@ async function startJob(tabId, { mode, start, end, videoKey, height, fmt }) {
     const site = siteName(tab.pageUrl);
     const title = videoTitle(v, site) || cleanTitle(tab.pageTitle, site);
     const src = await resolveSource(tabId, v, tab.pageUrl);
+    checkCtl(ctl);
     if (!src) throw new Error('Couldn\'t find the video stream. Press play, or reload the page and play it again.');
     if (src.protected) throw new Error('PROTECTED');
     kind = src.kind;
@@ -513,7 +543,7 @@ async function startJob(tabId, { mode, start, end, videoKey, height, fmt }) {
         job.stage = m.stage;
         job.progress = m.progress;
         pushSoon(tabId);
-      });
+      }, ctl);
     } else {
       const fetchFn = (url, init) => fetch(url, { ...init, credentials: 'include' });
       res = await withHeaders([src.url, src.audioUrl].filter(Boolean), src.referer, src.origin, async () => {
@@ -526,27 +556,31 @@ async function startJob(tabId, { mode, start, end, videoKey, height, fmt }) {
           job.stage = 'downloading';
           await runDownload(p, {
             fetchFn,
+            signal: ctl.ac.signal,
             sink: {
               start: (tracks) => helper('job_start', { job: hostJob, tracks }).then(() => { hostStarted = true; }),
-              chunk: (track, bytes) => helper('job_chunk', { job: hostJob, track, data: toBase64(bytes) }),
+              chunk: (track, bytes) => { checkCtl(ctl); return helper('job_chunk', { job: hostJob, track, data: toBase64(bytes) }); },
             },
             onProgress: (f) => { job.progress = f * 0.85; pushSoon(tabId); },
           });
+          checkCtl(ctl);
           job.stage = 'saving';
           push(tabId);
           hostStarted = false;
           return helper('job_finish', { job: hostJob, title, start: range && range.start, end: range && range.end, offsets: p.offsets, duration: p.duration, fmt: mp3 ? 'mp3' : 'mp4' }, (m) => {
             job.progress = 0.85 + 0.15 * m.progress;
             pushSoon(tabId);
-          });
+          }, ctl);
         });
       });
     }
     Object.assign(job, { state: 'done', progress: 1, path: res.path });
   } catch (e) {
-    Object.assign(job, { state: 'error' }, friendly(e, kind));
+    if (wasCancelled(ctl, e)) delete jobs[tabId]; // back to the normal buttons
+    else Object.assign(job, { state: 'error' }, friendly(e, kind));
     if (hostStarted) helper('job_abort', { job: hostJob }).catch(() => {});
   }
+  if (ctls[`job:${tabId}`] === ctl) delete ctls[`job:${tabId}`];
   push(tabId);
   armIdle();
   return job;
@@ -754,6 +788,7 @@ async function startSocial(tabId, { start, end, videoKey }) {
   let kind = null;
   const hostJob = 's' + sj.id;
   let hostStarted = false;
+  const ctl = newCtl(`social:${tabId}`);
   const prog = (stage, p) => { sj.stage = stage; sj.progress = p; pushSSoon(tabId); };
   // Helper stages -> one bar: download 0-60%, join 60-70%, transcribe 70-100%.
   const onHelper = (m) => {
@@ -771,6 +806,7 @@ async function startSocial(tabId, { start, end, videoKey }) {
     const title = videoTitle(v, site) || cleanTitle(tab.pageTitle, site);
     const src = await resolveSource(tabId, v, tab.pageUrl);
     if (!src) throw new Error('Couldn\'t find the video stream. Press play, or reload the page and play it again.');
+    checkCtl(ctl);
     if (src.protected) throw new Error('PROTECTED');
     kind = src.kind;
     sj.title = title;
@@ -780,7 +816,7 @@ async function startSocial(tabId, { start, end, videoKey }) {
     let res;
     if (src.kind === 'youtube') {
       prog('downloading', 0.02);
-      res = await helper('social_prep', { ...common, url: src.url }, onHelper);
+      res = await helper('social_prep', { ...common, url: src.url }, onHelper, ctl);
     } else {
       const fetchFn = (url, init) => fetch(url, { ...init, credentials: 'include' });
       res = await withHeaders([src.url, src.audioUrl].filter(Boolean), src.referer, src.origin, async () => {
@@ -790,22 +826,26 @@ async function startSocial(tabId, { start, end, videoKey }) {
           prog('downloading', 0.02);
           await runDownload(p, {
             fetchFn,
+            signal: ctl.ac.signal,
             sink: {
               start: (tracks) => helper('job_start', { job: hostJob, tracks }).then(() => { hostStarted = true; }),
-              chunk: (track, bytes) => helper('job_chunk', { job: hostJob, track, data: toBase64(bytes) }),
+              chunk: (track, bytes) => { checkCtl(ctl); return helper('job_chunk', { job: hostJob, track, data: toBase64(bytes) }); },
             },
             onProgress: (f) => prog('downloading', 0.6 * f),
           });
+          checkCtl(ctl);
           hostStarted = false;
-          return helper('social_prep', { ...common, job: hostJob, offsets: p.offsets, duration: p.duration }, onHelper);
+          return helper('social_prep', { ...common, job: hostJob, offsets: p.offsets, duration: p.duration }, onHelper, ctl);
         });
       });
     }
     Object.assign(sj, { state: 'ready', progress: 1, prep, title: res.title, titleRev: 0, wordsSource: res.wordsSource, words: res.words });
   } catch (e) {
-    Object.assign(sj, { state: 'error', failed: 'prep' }, friendly(e, kind));
+    if (wasCancelled(ctl, e)) delete sjobs[tabId]; // closes the panel
+    else Object.assign(sj, { state: 'error', failed: 'prep' }, friendly(e, kind));
     if (hostStarted) helper('job_abort', { job: hostJob }).catch(() => {});
   }
+  if (ctls[`social:${tabId}`] === ctl) delete ctls[`social:${tabId}`];
   pushS(tabId);
   armIdle();
   return sj;
@@ -848,14 +888,21 @@ async function aiTweet(tabId) {
 async function renderSocial(tabId, { title, captions }) {
   const sj = sjobs[tabId];
   if (!sj || !sj.prep || sBusy(sj)) return sj;
-  Object.assign(sj, { state: 'render', stage: 'rendering', progress: 0, title, captions, path: null, error: null });
+  Object.assign(sj, { state: 'render', stage: 'title', progress: 0, title, captions, path: null, error: null });
   pushS(tabId);
+  const ctl = newCtl(`social:${tabId}`);
   try {
-    const r = await helper('social_render', { prep: sj.prep, title, captions }, (m) => { sj.progress = m.progress; pushSSoon(tabId); });
+    const r = await helper('social_render', { prep: sj.prep, title, captions }, (m) => {
+      sj.stage = m.stage === 'saving' ? 'rendering' : m.stage; // title -> captions -> rendering
+      sj.progress = m.stage === 'saving' ? m.progress : 0;
+      pushSSoon(tabId);
+    }, ctl);
     Object.assign(sj, { state: 'done', progress: 1, path: r.path });
   } catch (e) {
-    Object.assign(sj, { state: 'error', failed: 'render' }, friendly(e, null));
+    if (wasCancelled(ctl, e)) Object.assign(sj, { state: 'ready', progress: 1 }); // keep the clip ready to render again
+    else Object.assign(sj, { state: 'error', failed: 'render' }, friendly(e, null));
   }
+  if (ctls[`social:${tabId}`] === ctl) delete ctls[`social:${tabId}`];
   pushS(tabId);
   armIdle();
   return sj;
@@ -914,6 +961,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       case 'saveTranscript': return saveTranscript(msg.tabId, msg.text);
       case 'now': return currentTime(msg.tabId, msg.frameId, msg.index);
       case 'start': startJob(msg.tabId, msg); return { ok: true };
+      case 'cancel': return cancel(msg.tabId, msg.what);
       case 'ytQualities': return youtubeQualities(msg.url).then((r) => r, (e) => ({ heights: [], error: e.message }));
       case 'reveal': return helper('reveal', { path: msg.path }).catch((e) => ({ error: e.message }));
       case 'clearJob': if (jobs[msg.tabId] && jobs[msg.tabId].state !== 'running') delete jobs[msg.tabId]; return { ok: true };

@@ -12,11 +12,24 @@ Everything runs on your Mac. AliClip doesn't have an account, a server or a subs
 
 Files save to `~/Downloads/`.
 
-## What you need
+## What's required and what's optional
 
-- A Mac (Apple silicon or Intel) with [Homebrew](https://brew.sh)
-- Google Chrome
-- Disk space: the core is small (Homebrew's ffmpeg and yt-dlp). Transcripts add about 715 MB, Social clips about 65 MB more.
+**Required** (small): a Mac, Google Chrome, [Homebrew](https://brew.sh), and the AliClip core. That's all you need to download videos and sections.
+
+**Optional**, skip any of these and the rest still works:
+
+- **Transcripts**: about 715 MB.
+- **Social clips**: about 65 MB more (needs Transcripts).
+- **Write with Claude / Generate tweet**: needs your own Anthropic API key. Without one you just type the title and tweet yourself.
+
+In the popup, an optional feature that isn't set up shows **Optional · not installed** and a dashed button. Click it to see what it needs, or ignore it.
+
+### About passwords
+
+AliClip never needs your passwords or logins. Terminal may ask for a password in only two places:
+
+- **Installing Homebrew** asks for your Mac login password once. That's Homebrew, which is required.
+- **The optional API key command** shows `password data for new item`. That's where you paste the Anthropic API key, not a password. If you don't have a key, press **Control-C** to back out; nothing breaks.
 
 | Feature | Download | On disk | What it installs |
 |---|---|---|---|
@@ -41,7 +54,7 @@ Claude checks your Mac, installs the core, asks whether you want Transcripts and
    ```bash
    bash install.sh
    ```
-   It installs the core, then asks whether you want Transcripts and Social clips (with their sizes). To choose up front: `bash install.sh --transcribe`, `bash install.sh --social` (includes Transcripts) or `bash install.sh --core-only`.
+   It installs the core, then asks whether you want the optional Transcripts and Social clips (with their sizes). Answer **n** to skip; you can add them later from the popup. To choose up front: `bash install.sh --transcribe`, `bash install.sh --social` (includes Transcripts) or `bash install.sh --core-only`.
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode** (top right), click **Load unpacked** and pick the `extension` folder inside AliClip.
 3. Click the puzzle-piece icon in Chrome's toolbar and pin AliClip.
 
@@ -56,9 +69,9 @@ Keep the AliClip folder where it is after loading it: Chrome runs the extension 
 
 **Social clip titles** start as the video's own title. Edit it in the box (two lines; the line break is where the bubble breaks), untick **Captions** if you don't want them, and click **Render**.
 
-**Write with Claude** (optional) writes a "who on what" title from the section's transcript, like "Nvidia CEO Jensen Huang / on China export rules".
+**Write with Claude** (optional, needs an API key) writes a "who on what" title from the section's transcript, like "Nvidia CEO Jensen Huang / on China export rules".
 
-**Generate tweet** (optional) drafts a tweet to post with the clip: who's speaking and on what, then their most quotable line from the section, word for word, e.g.
+**Generate tweet** (optional, needs an API key) drafts a tweet to post with the clip: who's speaking and on what, then their most quotable line from the section, word for word, e.g.
 
 ```text
 $NBIS CEO Arkady Volozh on AI data centers:
@@ -68,7 +81,7 @@ $NBIS CEO Arkady Volozh on AI data centers:
 
 Edit it in the box, then click **Copy**.
 
-Both call the Claude API (Claude Opus 5.5) with the video's title, the page title, the channel, the description, the section's transcript and two still frames from the clip (so it can tell which guest is speaking), nothing else. Each takes about 3–5 seconds and costs a cent or two. They need your own Anthropic API key, saved once in the macOS Keychain (never in a file). In Terminal, run this and paste the key when it asks (nothing shows while you paste):
+Both call the Claude API (Claude Opus 5.5) with the video's title, the page title, the channel, the description, the section's transcript and two still frames from the clip (so it can tell which guest is speaking), nothing else. Each takes about 3–5 seconds and costs a cent or two. They need your own Anthropic API key, saved once in the macOS Keychain (never in a file). **This is optional: skip it unless you have a key and want these two buttons.** In Terminal, run this. When it says `password data for new item`, paste the API key (not your Mac password) and press Return. Nothing shows while you paste:
 
 ```bash
 security add-generic-password -U -a "$USER" -s "AliClip Anthropic API key" -w

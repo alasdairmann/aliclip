@@ -219,6 +219,7 @@ function validate() {
   $('time-error').textContent = err;
   $('clear-times').hidden = !typed;
   $('social').disabled = v.live || (typed && !range) || sBusy() || installing('social');
+  markOptional('social', 's-off', 'social', 'Social clips');
   const sr = socialRange();
   $('s-what').textContent = sr.ok ? (sr.range ? `Section ${fmt(sr.range.start)}–${fmt(sr.range.end)}` : 'Whole video')
     : 'Vertical video for TikTok, Reels and Shorts (3 min or less)';
@@ -249,6 +250,7 @@ function renderT() {
   $('tr-run').hidden = !runningT;
   $('tr-done').hidden = !done;
   $('extract').disabled = installing('transcribe');
+  markOptional('extract', 'tr-off', 'transcribe', 'Transcripts');
   $('tr-scope').textContent = range ? `Section ${fmt(range.start)}–${fmt(range.end)}` : 'Whole video';
   $('tr-err').textContent = mine && tj.state === 'error' ? (tj.error || 'Something went wrong.') : '';
   if (runningT) {
@@ -315,7 +317,11 @@ let titleFilledFor = null; // "prep:rev" whose title is in the box (so typing is
 const titleKey = (sj) => `${sj.prep}:${sj.titleRev || 0}`;
 let tweetFilledFor = null;
 const tweetKey = (sj) => `${sj.prep}:${sj.tweetRev || 0}`;
-const KEY_HELP = 'Add your Claude API key once. In Terminal run this, then paste the key when it asks:<code>security add-generic-password -U -a "$USER" -s "AliClip Anthropic API key" -w</code>';
+// Write with Claude / Generate tweet are optional extras: titles and tweets can just be typed.
+const KEY_HELP = '<b>Optional, you can skip this.</b> Type the title and tweet yourself, or let Claude write them using your own Anthropic API key (a cent or two each). '
+  + 'To add a key, run this in Terminal. When it says <i>password data for new item</i>, paste the API key there, not your Mac password, and press Return (nothing shows while you paste):'
+  + '<code>security add-generic-password -U -a "$USER" -s "AliClip Anthropic API key" -w</code>';
+let keyHelp = null; // 'ai' or 'tw': which Claude button was clicked without a key
 
 function socialRange() {
   const v = st.video;
@@ -353,10 +359,19 @@ function renderS() {
   $('s-render').classList.toggle('primary', !(prepping || rendering));
   asCancel($('s-render'), prepping || rendering, 'social');
   $('s-note').textContent = ai.state === 'error' ? ai.error : '';
+  $('s-note').classList.remove('note');
   $('s-note').classList.toggle('err', ai.state === 'error');
   if (ai.state === 'error' && ai.noKey) {
-    $('s-note').innerHTML = 'Add your Claude API key once. In Terminal run this, then paste the key when it asks:<code>security add-generic-password -U -a "$USER" -s "AliClip Anthropic API key" -w</code>';
+    $('s-note').innerHTML = KEY_HELP;
+    $('s-note').classList.remove('err');
   }
+  const nk = noKey();
+  for (const id of ['s-ai', 's-tw-gen']) {
+    $(id).classList.toggle('off', nk);
+    if (nk) $(id).title = 'Optional: needs your own Anthropic API key. Click for how, or just type it yourself.';
+  }
+  if (!nk) keyHelp = null;
+  if (keyHelp === 'ai' && ai.state !== 'error') { $('s-note').innerHTML = KEY_HELP; $('s-note').className = 'hint note'; }
   // Tweet draft
   const tw = sj.tw || {};
   const tbox = $('s-tweet');
@@ -370,6 +385,8 @@ function renderS() {
   $('s-tw-gen').textContent = tw.state === 'running' ? 'Writing…' : tbox.value.trim() ? 'Generate again' : 'Generate tweet';
   $('s-tw-copy').disabled = !tbox.value.trim();
   $('s-tw-note').textContent = tw.state === 'error' ? tw.error : '';
+  $('s-tw-note').className = 'hint';
+  if (keyHelp === 'tw' && tw.state !== 'error') { $('s-tw-note').innerHTML = KEY_HELP; $('s-tw-note').className = 'hint note'; }
   $('s-tw-note').classList.toggle('err', tw.state === 'error');
   if (tw.state === 'error' && tw.noKey) $('s-tw-note').innerHTML = KEY_HELP;
   $('s-run').hidden = !(prepping || rendering);
@@ -442,6 +459,21 @@ let layerInfo = null; // helper's 'layers' reply
 const SLOT = { transcribe: 'transcript-slot', social: 'social-slot' };
 const installing = (layer) => !!(st && st.ijob && st.ijob.state === 'running' && (!layer || st.ijob.layer === layer));
 let pendingInstall = null; // {layer, msg}
+// Known missing (only once the helper has answered; until then nothing is dimmed).
+const missing = (layer) => !!(layerInfo && layerInfo.ok && layerInfo[layer] && !layerInfo[layer].installed);
+const noKey = () => !!(layerInfo && layerInfo.ok && layerInfo.social && layerInfo.social.claude && !layerInfo.social.claude.key);
+async function loadLayers() {
+  if (!st || !st.helper || !st.helper.ok) return;
+  const r = await send({ cmd: 'layers' });
+  if (r && r.ok) layerInfo = r;
+  if (st.video) validate();
+}
+function markOptional(btnId, tagId, layer, what) {
+  const off = missing(layer) && !installing(layer);
+  $(btnId).classList.toggle('off', off);
+  $(tagId).hidden = !off;
+  $(btnId).title = off ? `Optional: ${what} isn't installed yet. Click to see what it needs.` : '';
+}
 
 async function gate(layer, msg, go) {
   if (!layerInfo || !layerInfo.ok) layerInfo = await send({ cmd: 'layers' });
@@ -456,11 +488,11 @@ function installText(layer) {
   const L = (layerInfo && layerInfo[layer]) || {};
   const size = `About ${L.downloadMB || '?'} MB to download, ${L.diskMB || '?'} MB on your Mac.`;
   if (layer === 'transcribe') {
-    return `Transcripts need a free, open-source speech-to-text model that runs entirely on your Mac. ${size}`;
+    return `Optional. Transcripts need a free, open-source speech-to-text model that runs entirely on your Mac. ${size}`;
   }
   return L.needsTranscribe
-    ? `Social clips need a free, open-source speech-to-text model that runs entirely on your Mac (for the captions), plus a small image library. ${size}`
-    : `Social clips need a small image library for the title and captions. ${size}`;
+    ? `Optional. Social clips need a free, open-source speech-to-text model that runs entirely on your Mac (for the captions), plus a small image library. ${size}`
+    : `Optional. Social clips need a small image library for the title and captions. ${size}`;
 }
 
 function renderI() {
@@ -516,12 +548,23 @@ $('s-title').oninput = () => {
 $('s-title').onkeydown = (e) => {
   if (e.key === 'Enter' && $('s-title').value.split('\n').length >= 2) e.preventDefault();
 };
-$('s-ai').onclick = () => {
+// Without a key, the Claude buttons explain they're optional (re-checking first, in case the key was just added).
+async function needKey(which) {
+  if (!noKey()) return false;
+  await loadLayers();
+  if (!noKey()) return false;
+  keyHelp = keyHelp === which ? null : which; // a second click hides it again
+  renderS();
+  return true;
+}
+$('s-ai').onclick = async () => {
+  if (await needKey('ai')) return;
   st.sjob.ai = { state: 'running' };
   renderS();
   send({ cmd: 'socialAI', tabId });
 };
-$('s-tw-gen').onclick = () => {
+$('s-tw-gen').onclick = async () => {
+  if (await needKey('tw')) return;
   st.sjob.tw = { state: 'running' };
   renderS();
   send({ cmd: 'socialTweet', tabId });
@@ -692,6 +735,7 @@ chrome.runtime.onMessage.addListener((msg) => {
     st.ijob = msg.ijob;
     if (msg.ijob && msg.ijob.state === 'done') {
       layerInfo = null;
+      loadLayers();
       if (pendingInstall && pendingInstall.layer === msg.ijob.layer) pendingInstall = null;
     }
     if (msg.ijob && msg.ijob.state === 'error' && was && !pendingInstall) pendingInstall = { layer: msg.ijob.layer, msg: null };
@@ -710,4 +754,5 @@ chrome.runtime.onMessage.addListener((msg) => {
   tabId = tab.id;
   await restoreTimes(tab);
   await refresh();
+  loadLayers(); // dims optional features that aren't set up
 })();

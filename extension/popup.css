@@ -106,3 +106,9 @@ label.check input { width: auto; margin: 0; accent-color: var(--accent); }
 #s-tweet { text-align: left; font-weight: 400; }
 #s-tw-note:empty { display: none; }
 #s-tw-note.err { color: var(--err); }
+
+/* Optional features that aren't set up: still clickable (it explains what's needed), but dimmed */
+button.off { border-style: dashed; color: var(--dim); background: transparent; }
+.tag { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+.note { color: var(--dim); font-size: 12px; }
+.note b { color: var(--text); font-weight: 600; }

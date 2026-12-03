@@ -111,13 +111,13 @@ if [ "$T_OK" != "True" ] && [ -z "$WANT_T" ] && [ "$ASK" = 1 ]; then
   echo
   echo "Transcripts (optional): turns speech into text on your Mac with a free, open-source"
   echo "speech-to-text model. Download about $T_DL MB, about $T_DISK MB on disk."
-  ask "Install Transcripts now?" && WANT_T=1
+  ask "Install Transcripts now? (optional, you can add it later)" && WANT_T=1
 fi
 if [ "$S_OK" != "True" ] && [ -z "$WANT_S" ] && [ "$ASK" = 1 ] && [ -n "$WANT_T" ]; then
   echo
   echo "Social clips (optional): vertical 1080x1920 videos with a title and captions."
   echo "Adds about $((S_DISK - T_DISK)) MB on top of Transcripts."
-  ask "Install Social clips now?" && WANT_S=1
+  ask "Install Social clips now? (optional, you can add it later)" && WANT_S=1
 fi
 
 MF=()
@@ -140,9 +140,8 @@ echo "  Transcripts:                   $(echo "$STATUS" | field "['transcribe'][
 echo "  Social clips:                  $(echo "$STATUS" | field "['social']['installed']" | sed 's/True/yes/;s/False/no (the popup offers to install it)/')"
 if [ "$(echo "$STATUS" | field "['social']['installed']")" = "True" ]; then
   if [ "$(echo "$STATUS" | field "['social']['claude']['key']")" != "True" ]; then
-    echo "  Write with Claude:             optional. Titles start as the video's own title. To have"
-    echo "                                 Claude write them, save an Anthropic API key in your Keychain:"
-    echo "                                 security add-generic-password -U -a \"\$USER\" -s \"AliClip Anthropic API key\" -w"
+    echo "  Write with Claude:             optional, not set up (you type titles yourself). Nothing to do."
+    echo "                                 To add it later, see \"Write with Claude\" in the README."
   fi
 fi
 echo "  Saves to:                      $HOME/Downloads"

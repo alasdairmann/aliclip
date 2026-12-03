@@ -14,7 +14,11 @@ const PARALLEL = 6;
 export async function runDownload(planned, { fetchFn, sink, onProgress = () => {}, signal }) {
   const keys = new Map();
   const getKey = (uri) => {
-    if (!keys.has(uri)) keys.set(uri, fetchOk(fetchFn, uri, {}, signal).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)));
+    if (!keys.has(uri)) {
+      const p = fetchOk(fetchFn, uri, {}, signal).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b));
+      p.catch(() => {}); // same: the awaiting caller still sees the error
+      keys.set(uri, p);
+    }
     return keys.get(uri);
   };
 
@@ -29,7 +33,11 @@ export async function runDownload(planned, { fetchFn, sink, onProgress = () => {
     const items = track.items;
     const inflight = new Map();
     const launch = (i) => {
-      if (i < items.length && !items[i].whole && !inflight.has(i)) inflight.set(i, fetchItem(items[i]));
+      if (i < items.length && !items[i].whole && !inflight.has(i)) {
+        const p = fetchItem(items[i]);
+        p.catch(() => {}); // fetched ahead: if we stop early (cancel/error) nobody awaits it, so don't log it as uncaught
+        inflight.set(i, p);
+      }
     };
     const fetchItem = async (item) => {
       const headers = {};

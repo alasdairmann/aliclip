@@ -84,10 +84,12 @@ function asCancel(btn, busy, what) {
   btn.disabled = cancelling[what];
   return true;
 }
-function cancelRun(what) {
+async function cancelRun(what) {
   cancelling[what] = true;
-  send({ cmd: 'cancel', tabId, what });
   validate();
+  const r = await send({ cmd: 'cancel', tabId, what });
+  // Nothing to cancel (already finished, or Chrome restarted the background): just re-read the state.
+  if (!r || !r.ok) { cancelling[what] = false; await refresh(); }
 }
 
 let range = null; // valid From/To as {start, end}, or null (whole video)
@@ -548,7 +550,7 @@ function renderJob() {
   const job = st && st.job;
   const box = $('job');
   box.hidden = !job;
-  if (!job) return;
+  if (!job) { validate(); return; } // e.g. cancelled: put the buttons back
   box.className = job.state;
   $('bar-fill').style.width = `${Math.round((job.progress || 0) * 100)}%`;
   const actions = $('job-actions');
